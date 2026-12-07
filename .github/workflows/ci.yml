@@ -1,0 +1,103 @@
+---
+name: Xenkio-Proxmox Installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Syntax & ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n
+        run: |
+          for f in install/*.sh harness/*.sh; do
+            echo "== $f"
+            bash -n "$f"
+          done
+      - name: ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck -S style install/xenkio.sh harness/run.sh harness/mocks.sh \
+            harness/fixtures.sh harness/e2e.sh || true
+          # Fehler-Level muss sauber sein
+          shellcheck -S warning install/xenkio.sh
+
+  harness:
+    name: Mock-Harness (synthetischer Export)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx-light curl jq uidmap
+          # echtes nginx-Binary + mime.types in das erwartete Verzeichnis legen
+          sudo mkdir -p /opt/xenkio-ci/etc/nginx
+          sudo cp /usr/sbin/nginx /opt/xenkio-ci/nginx
+          sudo cp /etc/nginx/mime.types /opt/xenkio-ci/etc/nginx/mime.types
+      - name: Harness
+        env:
+          NGINX_BIN: /opt/xenkio-ci/nginx
+          MIME_TYPES: /opt/xenkio-ci/etc/nginx/mime.types
+        run: bash harness/run.sh
+
+  harness-real-image:
+    name: Harness (echte ghcr.io-Schichten)
+    runs-on: ubuntu-latest
+    # lädt ~30 MB aus ghcr.io und prüft die echte Image-Struktur
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx-light curl jq uidmap
+          sudo mkdir -p /opt/xenkio-ci/etc/nginx
+          sudo cp /usr/sbin/nginx /opt/xenkio-ci/nginx
+          sudo cp /etc/nginx/mime.types /opt/xenkio-ci/etc/nginx/mime.types
+      - name: Echte Schichten laden
+        run: |
+          set -euo pipefail
+          # ghcr.io kann in CI mal drosseln – dann den Job sauber überspringen
+          if ! curl -fsSL --max-time 20 "https://ghcr.io/token?scope=repository:irham3/xenkio:pull&service=ghcr.io" >/dev/null; then
+            echo "::warning::ghcr.io nicht erreichbar – Real-Image-Job übersprungen"
+            echo "XENKIO_SKIP_REAL=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/xenkio-real"
+          mkdir -p "$dir"
+          tok() { curl -fsSL "https://ghcr.io/token?scope=repository:irham3/xenkio:pull&service=ghcr.io" | jq -r .token; }
+          t="$(tok)"
+          curl -fsSL -H "Authorization: Bearer $t" \
+            -H "Accept: application/vnd.oci.image.index.v1+json" \
+            "https://ghcr.io/v2/irham3/xenkio/manifests/latest" -o "$dir/index.json"
+          d="$(jq -r '[.manifests[] | select(.platform.architecture=="amd64") | .digest][0]' "$dir/index.json")"
+          t="$(tok)"
+          curl -fsSL -H "Authorization: Bearer $t" \
+            -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+            "https://ghcr.io/v2/irham3/xenkio/manifests/$d" -o "$dir/manifest-amd64.json"
+          t="$(tok)"
+          curl -fsSL -H "Authorization: Bearer $t" \
+            "https://ghcr.io/v2/irham3/xenkio/blobs/$(jq -r .config.digest "$dir/manifest-amd64.json")" \
+            -o "$dir/config.json"
+          n="$(jq '.layers | length' "$dir/manifest-amd64.json")"
+          for ((i=0; i<n; i++)); do
+            t="$(tok)"
+            curl -fsSL -H "Authorization: Bearer $t" \
+              "https://ghcr.io/v2/irham3/xenkio/blobs/$(jq -r ".layers[$i].digest" "$dir/manifest-amd64.json")" \
+              -o "$dir/layer-$i.tgz"
+          done
+          echo "XENKIO_REAL_LAYERS=$dir" >> "$GITHUB_ENV"
+      - name: Harness mit echten Schichten
+        if: env.XENKIO_SKIP_REAL != '1'
+        env:
+          NGINX_BIN: /opt/xenkio-ci/nginx
+          MIME_TYPES: /opt/xenkio-ci/etc/nginx/mime.types
+        run: bash harness/run.sh --real-layers "$XENKIO_REAL_LAYERS"

@@ -1,0 +1,41 @@
+[Unit]
+Description=Xenkio - 130+ browser tools for PDFs, images, video, text and code
+Documentation=https://github.com/HatchetMan111/Xenkio-Proxmox
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@APP_USER@
+Group=@APP_USER@
+# Vor jedem Start: (1) Zertifikat auf die aktuelle Container-IP prüfen,
+# (2) nginx-Konfiguration testen – ein Fehler landet sichtbar im Journal.
+#@tls# ExecStartPre=@TLS_REFRESH@
+ExecStartPre=@NGINX_BIN@ -t -c @CONF@
+ExecStart=@NGINX_BIN@ -c @CONF@ -g "daemon off;"
+ExecReload=@NGINX_BIN@ -c @CONF@ -s reload
+Restart=always
+RestartSec=3
+KillSignal=SIGQUIT
+TimeoutStopSec=20
+
+# Läuft ohne root und ohne Capabilities; schreibbar sind nur Log- und
+# Runtime-Ordner (und bei HTTPS der Zertifikat-Ordner).
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+ReadWritePaths=@LOG_DIR@
+#@tls# ReadWritePaths=@TLS_DIR@
+RuntimeDirectory=@APP_USER@
+
+[Install]
+WantedBy=multi-user.target

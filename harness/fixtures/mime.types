@@ -1,0 +1,34 @@
+# Minimaler Auszug aus Debians /etc/nginx/mime.types (Paket nginx-common) für den
+# Harness, wenn kein originales Debian-Paket entpackt wurde. Gleiche Typen für
+# die vom Export genutzten Endungen – .mjs fehlt (wie im Original) und wird von
+# der Xenkio-nginx-Konfiguration ergänzt.
+types {
+    text/html                               html htm shtml;
+    text/css                                css;
+    text/xml                                xml;
+    image/gif                               gif;
+    image/jpeg                              jpeg jpg;
+    application/javascript                  js;
+    application/atom+xml                    atom;
+    application/rss+xml                     rss;
+    text/mathml                             mml;
+    text/plain                              txt;
+    image/avif                              avif;
+    image/webp                              webp;
+    image/png                               png;
+    image/svg+xml                           svg svgz;
+    image/x-icon                            ico;
+    font/woff                               woff;
+    font/woff2                              woff2;
+    application/json                        json;
+    application/ld+json                     jsonld;
+    application/manifest+json               webapp;
+    application/pdf                         pdf;
+    application/wasm                        wasm;
+    video/mp4                               mp4;
+    video/mpeg                              mpeg mpg;
+    audio/mpeg                              mp3;
+    audio/ogg                               oga ogg opus;
+    application/octet-stream                bin exe dll;
+    application/vnd.ms-fontobject           eot;
+}

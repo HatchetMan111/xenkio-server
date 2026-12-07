@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  xenkio-tls-refresh – hält das lokale HTTPS-Zertifikat von Xenkio aktuell.
+#  Wird von xenkio.service vor jedem Start ausgeführt (ExecStartPre, als
+#  Benutzer xenkio) und stellt bei Bedarf neu aus:
+#    - CA fehlt oder läuft in weniger als 60 Tagen ab
+#        -> neue CA (auf den Geräten neu importieren: /xenkio-ca.pem)
+#    - Server-Zertifikat fehlt, passt nicht zu CA/Schlüssel, läuft in weniger
+#      als 30 Tagen ab oder eine aktuelle IP-Adresse des Containers fehlt im
+#      SAN (DHCP-Wechsel nach einem Reboot)
+#        -> neues Server-Zertifikat mit allen aktuellen Namen und IPs
+#  Zertifikate: /etc/xenkio/tls/ (gehört xenkio, für den Service beschreibbar)
+# =============================================================================
+set -Eeuo pipefail
+umask 077
+
+ROOT="${XENKIO_ROOT:-}"
+TLS_DIR="${ROOT}/etc/xenkio/tls"
+CA_CN="Xenkio Local CA"
+SERVER_CN="xenkio"
+SERVER_DAYS=825
+CA_DAYS=3650
+
+log() { echo "[xenkio-tls] $*"; }
+
+# HTTPS nicht aktiviert -> nichts zu tun
+if [[ ! -d "$TLS_DIR" ]]; then
+    exit 0
+fi
+
+ca_valid() {
+    if [[ -f "$TLS_DIR/ca.pem" && -f "$TLS_DIR/ca.key" ]]; then
+        openssl x509 -in "$TLS_DIR/ca.pem" -noout -checkend $((60 * 86400)) >/dev/null 2>&1
+        return $?
+    fi
+    return 1
+}
+
+ensure_ca() {
+    if ca_valid; then
+        return 0
+    fi
+    if [[ -f "$TLS_DIR/ca.pem" ]]; then
+        log "CA-Zertifikat läuft bald ab – stelle eine NEUE CA aus (auf den Geräten neu importieren: /xenkio-ca.pem)"
+    else
+        log "Erzeuge lokale Zertifikatsstelle (Mini-CA) für ${SERVER_CN}"
+    fi
+    openssl ecparam -name prime256v1 -genkey -noout -out "$TLS_DIR/ca.key.tmp"
+    openssl req -x509 -new -sha256 -days "$CA_DAYS" -key "$TLS_DIR/ca.key.tmp" \
+        -subj "/CN=${CA_CN}" \
+        -addext "basicConstraints=critical,CA:TRUE" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -out "$TLS_DIR/ca.pem.tmp"
+    mv -f "$TLS_DIR/ca.key.tmp" "$TLS_DIR/ca.key"
+    mv -f "$TLS_DIR/ca.pem.tmp" "$TLS_DIR/ca.pem"
+    rm -f "$TLS_DIR/ca.srl"
+}
+
+# Aktuelle Adressen des Containers: XENKIO_IPS überschreibt (Test-Harness),
+# sonst alle IPs von `hostname -I`; Loopback gehört immer dazu.
+current_ips() {
+    local ips=() ip
+    if [[ -n "${XENKIO_IPS:-}" ]]; then
+        read -r -a ips <<< "$XENKIO_IPS"
+    else
+        read -r -a ips <<< "$(hostname -I 2>/dev/null || true)"
+    fi
+    for ip in "${ips[@]}"; do
+        if [[ -n "$ip" ]]; then
+            printf '%s\n' "$ip"
+        fi
+    done
+    printf '127.0.0.1\n'
+}
+
+build_san() {
+    # "DNS:…,DNS:…,IP:…" – DNS-Namen decken den Hostnamen ab, IPs decken den
+    # Direktaufruf und einen DHCP-Wechsel ab.
+    local san="" hn ip
+    hn="$(hostname 2>/dev/null || echo "$SERVER_CN")"
+    hn="${hn,,}"
+    if ! [[ "$hn" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+        hn="$SERVER_CN"
+    fi
+    if [[ "$hn" == "$SERVER_CN" ]]; then
+        san="DNS:localhost,DNS:${SERVER_CN},DNS:${SERVER_CN}.lan,DNS:${SERVER_CN}.home.arpa"
+    else
+        san="DNS:localhost,DNS:${SERVER_CN},DNS:${hn},DNS:${hn}.lan,DNS:${SERVER_CN}.lan,DNS:${SERVER_CN}.home.arpa"
+    fi
+    while read -r ip; do
+        san="${san},IP:${ip}"
+    done < <(current_ips)
+    printf '%s' "$san"
+}
+
+server_valid() {
+    local ip have="" key_pub="" cert_pub=""
+    if [[ ! -f "$TLS_DIR/server.pem" || ! -f "$TLS_DIR/server.key" ]]; then
+        return 1
+    fi
+    if ! openssl x509 -in "$TLS_DIR/server.pem" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
+        return 1
+    fi
+    if ! openssl verify -quiet -CAfile "$TLS_DIR/ca.pem" "$TLS_DIR/server.pem" >/dev/null 2>&1; then
+        return 1   # stammt nicht (mehr) von der aktuellen CA
+    fi
+    key_pub="$(openssl pkey -in "$TLS_DIR/server.key" -pubout 2>/dev/null || true)"
+    cert_pub="$(openssl x509 -in "$TLS_DIR/server.pem" -pubkey -noout 2>/dev/null || true)"
+    if [[ -z "$key_pub" || "$key_pub" != "$cert_pub" ]]; then
+        return 1   # Schlüssel und Zertifikat passen nicht zusammen
+    fi
+    have="$(openssl x509 -in "$TLS_DIR/server.pem" -noout -extension subjectAltName 2>/dev/null \
+            | tr -d ' \n' | sed 's/^.*SubjectAlternativeName://' || true)"
+    while read -r ip; do
+        if [[ ",${have}," != *",IP:${ip},"* ]]; then
+            return 1   # IP (z. B. nach DHCP-Wechsel) fehlt im Zertifikat
+        fi
+    done < <(current_ips)
+    return 0
+}
+
+issue_server() {
+    local san
+    san="$(build_san)"
+    log "Stelle Server-Zertifikat aus für: ${san}"
+    openssl ecparam -name prime256v1 -genkey -noout -out "$TLS_DIR/server.key.tmp"
+    printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' "$san" > "$TLS_DIR/server.ext.tmp"
+    openssl req -new -sha256 -key "$TLS_DIR/server.key.tmp" -subj "/CN=${SERVER_CN}" -out "$TLS_DIR/server.csr.tmp"
+    openssl x509 -req -sha256 -days "$SERVER_DAYS" -in "$TLS_DIR/server.csr.tmp" \
+        -CA "$TLS_DIR/ca.pem" -CAkey "$TLS_DIR/ca.key" -CAcreateserial \
+        -extfile "$TLS_DIR/server.ext.tmp" -out "$TLS_DIR/server.pem.tmp"
+    mv -f "$TLS_DIR/server.key.tmp" "$TLS_DIR/server.key"
+    mv -f "$TLS_DIR/server.pem.tmp" "$TLS_DIR/server.pem"
+    rm -f "$TLS_DIR/server.csr.tmp" "$TLS_DIR/server.ext.tmp"
+}
+
+ensure_ca
+if server_valid; then
+    log "Server-Zertifikat ist aktuell"
+else
+    issue_server
+fi
+chmod 0644 "$TLS_DIR/ca.pem" "$TLS_DIR/server.pem"
+chmod 0600 "$TLS_DIR/ca.key" "$TLS_DIR/server.key"
+exit 0
