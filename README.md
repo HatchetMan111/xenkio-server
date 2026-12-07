@@ -11,7 +11,7 @@ einen schlanken Debian-nginx aus. Kein Docker, kein Node, kein Build im Containe
 ## Einzeiler (auf dem Proxmox-Host)
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Xenkio-Proxmox/main/install/xenkio.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/xenkio-server/main/install/xenkio.sh)"
 ```
 
 Danach steht die Web-UI unter der am Ende angezeigten Adresse bereit:
@@ -90,7 +90,7 @@ Jeder Fehler wird mit **kompletter Fehlerkette** ausgegeben (Zeile, Befehl,
 Exit-Code, letzte Logzeilen, Container-Diagnose). Für die volle Ablaufspur:
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Xenkio-Proxmox/main/install/xenkio.sh)" --debug
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/xenkio-server/main/install/xenkio.sh)" --debug
 ```
 
 ## Verwalten

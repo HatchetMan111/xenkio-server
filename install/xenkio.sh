@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  🧰 Xenkio – One-Click-Installer (Proxmox VE)
-#  https://github.com/HatchetMan111/Xenkio-Proxmox
+#  https://github.com/HatchetMan111/xenkio-server
 #
 #  Erstellt einen unprivilegierten LXC-Container und installiert darin
 #  Xenkio (https://github.com/irham3/xenkio, AGPL-3.0): 130+ Browser-Tools für
@@ -19,7 +19,7 @@
 #          Mikrofon brauchen einen "Secure Context", den http:// im LAN nicht bietet)
 #
 #  Installation (auf dem Proxmox-Host als root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Xenkio-Proxmox/main/install/xenkio.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/xenkio-server/main/install/xenkio.sh)"
 #
 #  Mit Optionen (direkt hinter dem schließenden Anführungszeichen):
 #    ... " --id 213 --memory 2048 --port 8080
@@ -71,7 +71,7 @@ LOG_FILE="${XENKIO_LOG_FILE:-/tmp/${APP_NAME}-installer-$(date +%Y%m%d-%H%M%S).l
 # Der fertige Einzeiler für Hinweise/Fehlerausgaben – exakt kopierbar (Optionen
 # hinter dem schließenden Anführungszeichen; der Installer erkennt sie via $0-Fallback)
 # shellcheck disable=SC2016  # Absicht: Literal, das zum Ausgeben gedacht ist
-ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Xenkio-Proxmox/main/install/xenkio.sh)"'
+ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/xenkio-server/main/install/xenkio.sh)"'
 
 # ── Farben & Logging ───────────────────────────────────────────────────────
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
@@ -567,7 +567,7 @@ print_help() {
     cat <<'EOF'
 🧰 Xenkio – Proxmox-Installer (130+ Browser-Tools für PDF, Bilder, Video, Text & Code)
 
-Installation:   bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Xenkio-Proxmox/main/install/xenkio.sh)"
+Installation:   bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/xenkio-server/main/install/xenkio.sh)"
 
 Optionen (hinter dem schließenden Anführungszeichen anhängen, z. B. ... " --id 213):
   --id ID               Container-ID (Default: nächste freie ID, wie in der PVE-GUI)
@@ -1218,7 +1218,7 @@ install -d -m 0755 "${ROOT}/etc/systemd/system"
 cat > "$UNIT_FILE.next" <<'UNITEOF'
 [Unit]
 Description=Xenkio - 130+ browser tools for PDFs, images, video, text and code
-Documentation=https://github.com/HatchetMan111/Xenkio-Proxmox
+Documentation=https://github.com/HatchetMan111/xenkio-server
 After=network-online.target
 Wants=network-online.target
 

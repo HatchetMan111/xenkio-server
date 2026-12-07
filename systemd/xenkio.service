@@ -1,6 +1,6 @@
 [Unit]
 Description=Xenkio - 130+ browser tools for PDFs, images, video, text and code
-Documentation=https://github.com/HatchetMan111/Xenkio-Proxmox
+Documentation=https://github.com/HatchetMan111/xenkio-server
 After=network-online.target
 Wants=network-online.target
 
