@@ -1411,7 +1411,10 @@ verify_installation() {
 
     # 4) Inhalt prüfen: Es muss Xenkio sein (nicht Debians "Welcome to nginx") …
     body="$(pct exec "$ct_id" -- curl -s --max-time 10 "http://127.0.0.1:${PORT}/" 2>/dev/null || true)"
-    if printf '%s' "$body" | grep -qi 'xenkio'; then
+    # Herestring statt Pipe: bei großem index.html (echtes Upstream-Image,
+    # >64 KB) würde `grep -q` früh schließen, `printf` SIGPIPE bekommen und
+    # unter `set -o pipefail` fälschlich als Fehler gelten.
+    if grep -qi 'xenkio' <<< "$body"; then
         ok "Inhalt: Startseite ist Xenkio ('Xenkio' im HTML gefunden)"
     else
         die "Die Startseite enthält nicht 'Xenkio' – falscher Inhalt (Default-Seite?) oder leere Antwort.\n\n$(collect_ct_diag "$ct_id")"
