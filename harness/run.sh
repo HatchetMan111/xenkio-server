@@ -28,6 +28,11 @@
 # shellcheck disable=SC2086  # $DEFARGS wird bewusst unquoted übergeben (Worttrennung)
 set -u
 unset -f grep 2>/dev/null || true      # Profil exportiert grep→ugrep (siehe Memory)
+if ! unshare -rm true 2>/dev/null; then
+    echo "✘ 'unshare -rm' funktioniert nicht – unprivileged User-Namespaces sind blockiert." >&2
+    echo "  Auf Ubuntu 24.04+: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" >&2
+    exit 1
+fi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO/install/xenkio.sh"
 VERBOSE="${HARNESS_VERBOSE:-0}"
@@ -49,6 +54,13 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+# Erwartete Upstream-Version: bei echten Schichten aus dem OCI-Label,
+# sonst die synthetische Fixture-Version.
+EXPECTED_VERSION=""
+if [[ -n "$REAL_LAYERS" && -f "$REAL_LAYERS/config.json" ]]; then
+    EXPECTED_VERSION="$(jq -r '.config.Labels["org.opencontainers.image.version"] // empty' "$REAL_LAYERS/config.json" 2>/dev/null || true)"
+fi
+EXPECTED_VERSION="${EXPECTED_VERSION:-1.1.0}"
 [[ -f "$SCRIPT" ]] || { echo "✘ Installer nicht gefunden: $SCRIPT"; exit 1; }
 
 # ── Werkzeuge bestimmen ────────────────────────────────────────────────────
@@ -369,7 +381,7 @@ a_calls 1 "pvesh] get /cluster/nextid"
 a_file "$HROOT/opt/xenkio/app/index.html"
 a_file "$HROOT/opt/xenkio/app/tools/merge-pdf.html"
 a_no_file "$HROOT/opt/xenkio/app/.wh.stale.html"
-a_fc "$HROOT/opt/xenkio/VERSION" "Xenkio 1.1.0"
+a_fc "$HROOT/opt/xenkio/VERSION" "Xenkio ${EXPECTED_VERSION}"
 a_fc "$HROOT/opt/xenkio/image.tag" "latest"
 a_fc "$HROOT/etc/xenkio/install.env" "PORT=${PORT}"
 a_fc "$HROOT/etc/xenkio/install.env" "HTTPS_PORT=${HTTPS_PORT}"
