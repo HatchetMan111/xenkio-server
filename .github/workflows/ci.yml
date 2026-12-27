@@ -43,6 +43,12 @@ jobs:
           sudo mkdir -p /opt/xenkio-ci/etc/nginx
           sudo cp /usr/sbin/nginx /opt/xenkio-ci/nginx
           sudo cp /etc/nginx/mime.types /opt/xenkio-ci/etc/nginx/mime.types
+      - name: Unprivileged User-Namespaces erlauben (Ubuntu 24.04+)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+          unshare -rm true
+
       - name: Harness
         env:
           NGINX_BIN: /opt/xenkio-ci/nginx
@@ -95,6 +101,12 @@ jobs:
               -o "$dir/layer-$i.tgz"
           done
           echo "XENKIO_REAL_LAYERS=$dir" >> "$GITHUB_ENV"
+      - name: Unprivileged User-Namespaces erlauben (Ubuntu 24.04+)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+          unshare -rm true
+
       - name: Harness mit echten Schichten
         if: env.XENKIO_SKIP_REAL != '1'
         env:

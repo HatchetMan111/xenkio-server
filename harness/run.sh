@@ -28,6 +28,11 @@
 # shellcheck disable=SC2086  # $DEFARGS wird bewusst unquoted übergeben (Worttrennung)
 set -u
 unset -f grep 2>/dev/null || true      # Profil exportiert grep→ugrep (siehe Memory)
+if ! unshare -rm true 2>/dev/null; then
+    echo "✘ 'unshare -rm' funktioniert nicht – unprivileged User-Namespaces sind blockiert." >&2
+    echo "  Auf Ubuntu 24.04+: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" >&2
+    exit 1
+fi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO/install/xenkio.sh"
 VERBOSE="${HARNESS_VERBOSE:-0}"
